@@ -16,6 +16,7 @@ const schema = z.object({
   AI_MODEL: z.string().optional().transform(vacioComoAusente).default('claude-opus-5-5'),
   ANTHROPIC_API_KEY: z.string().optional().transform(vacioComoAusente),
   AI_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.75),
+  WEB_PORT: z.coerce.number().int().positive().default(3000),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -32,6 +33,7 @@ const CATEGORIAS_SENSIBLES: readonly CategoriaMensaje[] = ['cancelacion'];
 export const config = {
   databaseUrl: parsed.data.DATABASE_URL,
   dataDir: parsed.data.DATA_DIR,
+  webPort: parsed.data.WEB_PORT,
   ai: {
     provider: parsed.data.AI_PROVIDER,
     model: parsed.data.AI_MODEL,

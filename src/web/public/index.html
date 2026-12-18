@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infinity · Panel de sincronización</title>
+<style>
+  :root {
+    --fondo: #f6f7f9; --tarjeta: #fff; --borde: #e3e6ea; --texto: #1b1f24; --suave: #5f6b7a;
+    --acento: #1f4fd8; --rojo: #b42318; --rojo-f: #fdecea; --ambar: #8a5a00; --ambar-f: #fff4d6;
+    --verde: #17663a; --verde-f: #e3f5ea; --gris-f: #eef0f3; --azul-f: #e6edff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fondo); color: var(--texto); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; background: var(--tarjeta); border-bottom: 1px solid var(--borde); }
+  h1 { margin: 0; font-size: 18px; }
+  header p { margin: 2px 0 0; color: var(--suave); font-size: 13px; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--borde); background: var(--tarjeta); color: var(--texto); border-radius: 6px; padding: 6px 12px; }
+  button:hover { border-color: var(--acento); }
+  button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+  main { padding: 20px 24px 40px; max-width: 1400px; margin: 0 auto; }
+
+  .tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 12px 14px; }
+  .tarjeta .n { font-size: 24px; font-weight: 650; }
+  .tarjeta .t { color: var(--suave); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tarjeta .d { color: var(--suave); font-size: 12px; margin-top: 2px; }
+  .tarjeta.alerta .n { color: var(--rojo); }
+
+  nav { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--borde); margin-bottom: 14px; }
+  nav button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; color: var(--suave); }
+  nav button[aria-selected="true"] { color: var(--acento); border-bottom-color: var(--acento); font-weight: 600; }
+  nav .cuenta { font-size: 12px; background: var(--gris-f); border-radius: 10px; padding: 1px 7px; margin-left: 4px; color: var(--suave); }
+
+  .filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+  .filtros span { color: var(--suave); font-size: 12px; margin-right: 2px; }
+  .filtros button { padding: 3px 10px; border-radius: 14px; font-size: 13px; }
+  .filtros button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: #fff; }
+
+  .tabla { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 8px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); background: #fafbfc; vertical-align: bottom; }
+  tr:last-child td { border-bottom: none; }
+  td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.id { white-space: nowrap; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  td.texto { min-width: 260px; }
+  .suave { color: var(--suave); }
+  .chico { font-size: 12px; }
+  .cero { color: #a3acb8; }
+
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; background: var(--gris-f); color: var(--suave); margin: 0 3px 3px 0; }
+  .chip.alta, .chip.cancelada, .chip.rechazado { background: var(--rojo-f); color: var(--rojo); }
+  .chip.baja, .chip.pendiente_pago, .chip.pendiente, .chip.revision { background: var(--ambar-f); color: var(--ambar); }
+  .chip.confirmada, .chip.aprobado, .chip.aplicado, .chip.ok { background: var(--verde-f); color: var(--verde); }
+  .chip.regla { background: var(--azul-f); color: var(--acento); font-family: ui-monospace, Consolas, monospace; }
+
+  .barra { display: inline-block; width: 60px; height: 6px; background: var(--gris-f); border-radius: 3px; vertical-align: middle; margin-right: 6px; overflow: hidden; }
+  .barra i { display: block; height: 100%; background: var(--verde); }
+  .barra.floja i { background: #d99a00; }
+  .vacio { padding: 28px; text-align: center; color: var(--suave); }
+  .error { background: var(--rojo-f); color: var(--rojo); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Infinity · Panel de sincronización</h1>
+    <p>Solo lectura. Muestra lo que dejó <code>npm run sync</code> en la base de datos.</p>
+  </div>
+  <div><span id="actualizado" class="suave chico"></span> <button id="refrescar">Actualizar</button></div>
+</header>
+
+<main>
+  <div id="error" class="error" hidden></div>
+  <section id="tarjetas" class="tarjetas" aria-label="Resumen"></section>
+  <nav id="pestanas" role="tablist"></nav>
+  <div id="filtros" class="filtros"></div>
+  <div class="tabla"><div id="contenido"></div></div>
+</main>
+
+<script>
+// Todo el texto que viene de la base se escapa antes de insertarlo en la página
+// (los mensajes los escriben los clientes).
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const usd = (n) => (n === null || n === undefined ? '<span class="suave">—</span>' : 'USD ' + Number(n).toLocaleString('es-AR'));
+const chip = (texto, clase = '') => `<span class="chip ${esc(clase)}">${esc(texto)}</span>`;
+const num = (n) => (n ? `<strong>${n}</strong>` : '<span class="cero">0</span>');
+const hora = (iso) => (iso ? new Date(iso).toLocaleTimeString('es-AR') : '—');
+const fecha = (iso) => (iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+const TIPOS = { reserva: 'Reserva', aviso_pago: 'Pago', mensaje: 'Mensaje', cliente: 'Cliente' };
+
+const estado = { datos: null, pestana: 'ejecuciones', filtroTipo: 'todos', filtroSeveridad: 'todas' };
+
+const PESTANAS = [
+  { id: 'ejecuciones', titulo: 'Ejecuciones', cuenta: (d) => d.ejecuciones.length },
+  { id: 'revisiones', titulo: 'Revisión humana', cuenta: (d) => d.revisiones.length },
+  { id: 'reservas', titulo: 'Reservas', cuenta: (d) => d.reservas.length },
+  { id: 'pagos', titulo: 'Pagos', cuenta: (d) => d.pagos.length },
+  { id: 'mensajes', titulo: 'Mensajes', cuenta: (d) => d.mensajes.length },
+  { id: 'clientes', titulo: 'Clientes (CRM)', cuenta: (d) => d.clientes.length },
+];
+
+function tabla(columnas, filas, vacio) {
+  if (filas.length === 0) return `<div class="vacio">${esc(vacio)}</div>`;
+  const th = columnas.map((c) => `<th class="${c.clase ?? ''}">${esc(c.titulo)}</th>`).join('');
+  const tr = filas.map((f) => `<tr>${columnas.map((c) => `<td class="${c.clase ?? ''}">${c.celda(f)}</td>`).join('')}</tr>`).join('');
+  return `<table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table>`;
+}
+
+const VISTAS = {
+  ejecuciones: (d) => {
+    const filas = [...d.ejecuciones].sort((a, b) => a.id - b.id);
+    const revNuevas = (r) => (r?.reservas?.revisiones?.nuevas ?? 0) + (r?.pagos?.revisiones?.nuevas ?? 0) + (r?.mensajes?.revisiones?.nuevas ?? 0);
+    const cambios = (r) => (r?.reservas?.clientes?.creados ?? 0) + (r?.reservas?.reservas?.creadas ?? 0) + (r?.reservas?.reservas?.actualizadas ?? 0) + (r?.pagos?.pagosRegistrados ?? 0) + (r?.mensajes?.clasificados ?? 0) + revNuevas(r);
+    return tabla([
+      { titulo: '#', clase: 'id', celda: (e) => '#' + e.id },
+      { titulo: 'Inicio', celda: (e) => hora(e.inicio) + (e.segundos != null ? ` <span class="suave chico">(${e.segundos.toFixed(1)} s)</span>` : '') },
+      { titulo: 'Clientes nuevos', clase: 'num', celda: (e) => num(e.resumen?.reservas?.clientes?.creados) },
+      { titulo: 'Reservas creadas', clase: 'num', celda: (e) => num(e.resumen?.reservas?.reservas?.creadas) },
+      { titulo: 'Pagos registrados', clase: 'num', celda: (e) => num(e.resumen?.pagos?.pagosRegistrados) },
+      { titulo: 'Avisos salteados', clase: 'num', celda: (e) => `<span class="suave">${e.resumen?.pagos?.yaProcesados ?? 0} de ${e.resumen?.pagos?.avisosLeidos ?? 0}</span>` },
+      { titulo: 'Reservas confirmadas', clase: 'num', celda: (e) => num(e.resumen?.pagos?.reservasConfirmadas) },
+      { titulo: 'Mensajes clasificados', clase: 'num', celda: (e) => num(e.resumen?.mensajes?.clasificados) },
+      { titulo: 'Llamadas a la IA evitadas', clase: 'num', celda: (e) => `<span class="suave">${e.resumen?.mensajes?.yaClasificados ?? 0}</span>` },
+      { titulo: 'Revisiones nuevas', clase: 'num', celda: (e) => num(revNuevas(e.resumen)) },
+      { titulo: 'Resultado', celda: (e) => !e.resumen ? chip('incompleta', 'alta') : cambios(e.resumen) === 0 ? chip('sin cambios', 'ok') : chip(cambios(e.resumen) + ' cambios', 'regla') },
+    ], filas, 'Todavía no hay ejecuciones. Corré `npm run sync`.');
+  },
+
+  revisiones: (d) => {
+    const filas = d.revisiones.filter((r) =>
+      (estado.filtroTipo === 'todos' || r.entidad_tipo === estado.filtroTipo) &&
+      (estado.filtroSeveridad === 'todas' || r.severidad === estado.filtroSeveridad));
+    return tabla([
+      { titulo: 'Severidad', celda: (r) => chip(r.severidad, r.severidad) },
+      { titulo: 'Tipo', celda: (r) => esc(TIPOS[r.entidad_tipo] ?? r.entidad_tipo) },
+      { titulo: 'ID', clase: 'id', celda: (r) => esc(r.entidad_id) },
+      { titulo: 'Regla', celda: (r) => chip(r.regla, 'regla') },
+      { titulo: 'Qué hay que revisar', clase: 'texto', celda: (r) => esc(r.motivo) },
+    ], filas, 'No hay casos para revisar con ese filtro.');
+  },
+
+  reservas: (d) => tabla([
+    { titulo: 'Reserva', clase: 'id', celda: (r) => esc(r.reserva_id) },
+    { titulo: 'Cliente', celda: (r) => esc(r.cliente) },
+    { titulo: 'Viaje', celda: (r) => esc(r.viaje) },
+    { titulo: 'Fecha', celda: (r) => r.fecha_viaje ? esc(r.fecha_viaje) : '<span class="suave">—</span>' },
+    { titulo: 'Monto', clase: 'num', celda: (r) => usd(r.monto_usd) },
+    { titulo: 'Pagado', clase: 'num', celda: (r) => r.pagado ? usd(r.pagado) : '<span class="cero">0</span>' },
+    { titulo: 'Saldo', clase: 'num', celda: (r) => r.monto_usd == null ? '<span class="suave">—</span>' : r.estado === 'pendiente_pago' ? usd(r.monto_usd - r.pagado) : '<span class="cero">—</span>' },
+    { titulo: 'Estado', celda: (r) => chip(r.estado.replace('_', ' '), r.estado) },
+    { titulo: 'Alertas', clase: 'num', celda: (r) => r.revisiones ? chip(r.revisiones, 'baja') : '' },
+  ], d.reservas, 'No hay reservas cargadas.'),
+
+  pagos: (d) => tabla([
+    { titulo: 'Evento', clase: 'id', celda: (a) => esc(a.evento_id) },
+    { titulo: 'Fecha', celda: (a) => fecha(a.fecha_evento) },
+    { titulo: 'Reserva', clase: 'id', celda: (a) => esc(a.reserva_id) },
+    { titulo: 'Monto', clase: 'num', celda: (a) => usd(a.monto_usd) },
+    { titulo: 'Proveedor dijo', celda: (a) => chip(a.estado, a.estado) },
+    { titulo: 'Qué hicimos', celda: (a) => chip(a.resultado === 'revision' ? 'a revisión' : a.resultado ?? '—', a.resultado ?? '') },
+    { titulo: 'Regla que decidió', celda: (a) => a.regla ? chip(a.regla, 'regla') : '' },
+    { titulo: 'Detalle', clase: 'texto', celda: (a) => `<span class="suave">${esc(a.motivo_revision ?? '')}</span>` },
+  ], d.pagos, 'No hay avisos de pago procesados.'),
+
+  mensajes: (d) => tabla([
+    { titulo: 'Msg', clase: 'id', celda: (m) => esc(m.mensaje_id) },
+    { titulo: 'Reserva', clase: 'id', celda: (m) => esc(m.reserva_id) },
+    { titulo: 'Mensaje del cliente', clase: 'texto', celda: (m) => esc(m.texto) },
+    { titulo: 'Categoría', celda: (m) => (m.categorias ?? []).map((c) => chip(c.replace('_', ' '))).join('') || '<span class="suave">sin clasificar</span>' },
+    { titulo: 'Confianza', celda: (m) => m.confianza == null ? '' : `<span class="barra ${m.confianza < 0.75 ? 'floja' : ''}"><i style="width:${Math.round(m.confianza * 100)}%"></i></span>${m.confianza.toFixed(2)}` },
+    { titulo: 'Motivo de la IA', clase: 'texto', celda: (m) => `<span class="suave">${esc(m.motivo)}</span>` + (m.ambiguedad ? `<br><span class="chico"><strong>A aclarar:</strong> ${esc(m.ambiguedad)}</span>` : '') },
+    { titulo: 'Revisión', celda: (m) => m.reglas_revision.length ? m.reglas_revision.map((r) => chip(r, 'regla')).join('') : chip('no requiere', 'ok') },
+  ], d.mensajes, 'No hay mensajes clasificados.'),
+
+  clientes: (d) => tabla([
+    { titulo: '#', clase: 'id', celda: (c) => c.id },
+    { titulo: 'Nombre', celda: (c) => esc(c.nombre) },
+    { titulo: 'Email', celda: (c) => c.email ? esc(c.email) : chip('sin email válido', 'alta') + (c.email_original ? ` <span class="suave chico">vino: ${esc(c.email_original)}</span>` : '') },
+    { titulo: 'Teléfono', clase: 'id', celda: (c) => esc(c.telefono ?? '—') },
+    { titulo: 'Reservas', celda: (c) => c.reservas.map((r) => chip(r)).join('') + (c.reservas.length > 1 ? ' <span class="suave chico">unificado</span>' : '') },
+  ], d.clientes, 'No hay clientes cargados.'),
+};
+
+function dibujarTarjetas(r) {
+  const t = (n, titulo, detalle = '', clase = '') => `<div class="tarjeta ${clase}"><div class="t">${titulo}</div><div class="n">${n}</div><div class="d">${detalle}</div></div>`;
+  document.getElementById('tarjetas').innerHTML = [
+    t(r.clientes, 'Clientes en el CRM'),
+    t(r.reservas, 'Reservas', `${r.reservas_confirmadas} confirmadas · ${r.reservas_pendientes} pendientes · ${r.reservas_canceladas} canceladas`),
+    t(r.pagos, 'Pagos registrados', `de ${r.avisos} avisos · USD ${Number(r.total_cobrado).toLocaleString('es-AR')}`),
+    t(r.mensajes, 'Mensajes clasificados'),
+    t(r.revisiones_abiertas, 'A revisión humana', `${r.revisiones_altas} de severidad alta`, r.revisiones_abiertas ? 'alerta' : ''),
+  ].join('');
+}
+
+function dibujarPestanas() {
+  const nav = document.getElementById('pestanas');
+  nav.innerHTML = PESTANAS.map((p) =>
+    `<button role="tab" data-id="${p.id}" aria-selected="${p.id === estado.pestana}">${p.titulo}<span class="cuenta">${p.cuenta(estado.datos)}</span></button>`).join('');
+  nav.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { estado.pestana = b.dataset.id; dibujar(); }));
+}
+
+function dibujarFiltros() {
+  const caja = document.getElementById('filtros');
+  if (estado.pestana !== 'revisiones') { caja.innerHTML = ''; return; }
+  const boton = (grupo, valor, texto) => `<button data-grupo="${grupo}" data-valor="${valor}" aria-pressed="${estado[grupo] === valor}">${texto}</button>`;
+  caja.innerHTML =
+    '<span>Tipo:</span>' + boton('filtroTipo', 'todos', 'Todos') + boton('filtroTipo', 'reserva', 'Reservas') + boton('filtroTipo', 'aviso_pago', 'Pagos') + boton('filtroTipo', 'mensaje', 'Mensajes') +
+    '<span style="margin-left:12px">Severidad:</span>' + boton('filtroSeveridad', 'todas', 'Todas') + boton('filtroSeveridad', 'alta', 'Alta') + boton('filtroSeveridad', 'baja', 'Baja');
+  caja.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { estado[b.dataset.grupo] = b.dataset.valor; dibujar(); }));
+}
+
+function dibujar() {
+  dibujarTarjetas(estado.datos.resumen);
+  dibujarPestanas();
+  dibujarFiltros();
+  document.getElementById('contenido').innerHTML = VISTAS[estado.pestana](estado.datos);
+}
+
+async function cargar() {
+  const aviso = document.getElementById('error');
+  try {
+    const nombres = ['resumen', 'ejecuciones', 'revisiones', 'reservas', 'pagos', 'mensajes', 'clientes'];
+    const respuestas = await Promise.all(nombres.map(async (n) => {
+      const r = await fetch('/api/' + n);
+      const cuerpo = await r.json();
+      if (!r.ok) throw new Error(cuerpo.error ?? 'Error ' + r.status);
+      return cuerpo;
+    }));
+    estado.datos = Object.fromEntries(nombres.map((n, i) => [n, respuestas[i]]));
+    aviso.hidden = true;
+    dibujar();
+    document.getElementById('actualizado').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-AR');
+  } catch (e) {
+    aviso.textContent = e.message;
+    aviso.hidden = false;
+  }
+}
+
+document.getElementById('refrescar').addEventListener('click', cargar);
+cargar();
+</script>
+</body>
+</html>
