@@ -1,11 +1,12 @@
 import { pool } from '../db/client.js';
 import { migrate } from '../db/migrate.js';
 import { finalizarEjecucion, iniciarEjecucion } from '../db/repositories/ejecuciones.repo.js';
+import { sincronizarPagos, type ResumenPagos } from '../services/pagos.service.js';
 import { sincronizarReservas, type ResumenReservas } from '../services/reservas.service.js';
 
 export interface ResumenSync {
   reservas: ResumenReservas;
-  // pagos: Etapa 3
+  pagos: ResumenPagos;
   // mensajes: Etapa 4
 }
 
@@ -23,10 +24,11 @@ export async function ejecutarSync(): Promise<ResultadoSync> {
 
   const ejecucionId = await iniciarEjecucion(pool);
 
-  const resumen: ResumenSync = {
-    reservas: await sincronizarReservas(),
-  };
+  // El orden importa: los pagos se aplican sobre reservas que ya tienen que estar cargadas.
+  const reservas = await sincronizarReservas();
+  const pagos = await sincronizarPagos();
 
+  const resumen: ResumenSync = { reservas, pagos };
   await finalizarEjecucion(pool, ejecucionId, resumen);
   return { ejecucionId, resumen };
 }

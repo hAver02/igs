@@ -1,3 +1,4 @@
+import type { ReservaParaPago } from '../../domain/pago.js';
 import type { EstadoReserva, FilaReservaCruda } from '../../domain/reserva.js';
 import type { Db } from '../client.js';
 
@@ -49,4 +50,33 @@ export async function upsertReserva(db: Db, datos: DatosReserva): Promise<Result
   const fila = rows[0];
   if (!fila) return 'sin_cambios';
   return fila.creada ? 'creada' : 'actualizada';
+}
+
+/**
+ * Trae la reserva y la BLOQUEA (`FOR UPDATE`) hasta que termine la transacción.
+ * Si dos procesos reciben pagos de la misma reserva al mismo tiempo, el segundo
+ * espera acá y, cuando sigue, ya ve lo que hizo el primero.
+ */
+export async function obtenerReservaParaPago(db: Db, reservaId: string): Promise<ReservaParaPago | null> {
+  const { rows } = await db.query<{ reserva_id: string; estado: EstadoReserva; monto_usd: string | null }>(
+    'SELECT reserva_id, estado, monto_usd FROM reservas WHERE reserva_id = $1 FOR UPDATE',
+    [reservaId],
+  );
+  const fila = rows[0];
+  if (!fila) return null;
+  return {
+    reservaId: fila.reserva_id,
+    estado: fila.estado,
+    montoUsd: fila.monto_usd === null ? null : Number(fila.monto_usd),
+  };
+}
+
+/** Pasa la reserva a confirmada. Solo desde `pendiente_pago`: nunca revive una cancelada. */
+export async function confirmarReserva(db: Db, reservaId: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE reservas SET estado = 'confirmada', updated_at = now()
+     WHERE reserva_id = $1 AND estado = 'pendiente_pago'`,
+    [reservaId],
+  );
+  return rowCount === 1;
 }
