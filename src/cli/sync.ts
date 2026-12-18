@@ -4,7 +4,7 @@ import { ejecutarSync } from '../pipeline/sync.js';
 // `npm run sync`: corre el programa completo y muestra el resumen.
 try {
   const { ejecucionId, resumen } = await ejecutarSync();
-  const { reservas: r, pagos: p } = resumen;
+  const { reservas: r, pagos: p, mensajes: m } = resumen;
 
   console.log(`\n=== Ejecución #${ejecucionId} ===\n`);
 
@@ -28,9 +28,21 @@ try {
   console.log(`  Reservas confirmadas: ${p.reservasConfirmadas}`);
   console.log(`  A revisión humana:   ${p.revisiones.nuevas} nuevas, ${p.revisiones.yaExistentes} ya estaban`);
 
+  console.log('\n3. MENSAJES');
+  console.log(`  Clasificador:        ${m.proveedor} (${m.modelo})`);
+  if (m.proveedor === 'fake') {
+    console.log('                       AVISO: sin ANTHROPIC_API_KEY se usa el clasificador por palabras clave, no una IA.');
+  }
+  console.log(`  Mensajes leídos:     ${m.mensajesLeidos}  (ilegibles: ${m.mensajesIlegibles})`);
+  console.log(`  Ya clasificados:     ${m.yaClasificados}  (no se vuelve a llamar a la IA)`);
+  console.log(`  Clasificados ahora:  ${m.clasificados}`);
+  console.log(`  Sin clasificar:      ${m.sinClasificar}  (se reintentan en la próxima corrida)`);
+  console.log(`  A revisión humana:   ${m.revisiones.nuevas} nuevas, ${m.revisiones.yaExistentes} ya estaban`);
+
   const errores = [
     ...r.errores.map((e) => `reserva ${e.reservaId}: ${e.error}`),
     ...p.errores.map((e) => `aviso ${e.eventoId}: ${e.error}`),
+    ...m.errores.map((e) => `mensaje ${e.mensajeId}: ${e.error}`),
   ];
   if (errores.length > 0) {
     console.log(`\nErrores (${errores.length}):`);
