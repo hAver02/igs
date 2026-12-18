@@ -7,6 +7,7 @@ import { pool, withTransaction } from '../db/client.js';
 import { guardarClasificacion, guardarMensaje, obtenerContextoReserva } from '../db/repositories/mensajes.repo.js';
 import { crearRevision } from '../db/repositories/revisiones.repo.js';
 import { CATEGORIAS_MENSAJE, type Clasificacion, type MensajeCliente } from '../domain/mensaje.js';
+import { textoCrudo } from '../domain/revision.js';
 import { evaluarTodas } from '../rules/engine.js';
 import { reglasMensajes, type MensajeCtx } from '../rules/mensajes/index.js';
 import { leerMensajes } from '../sources/mensajes.source.js';
@@ -52,7 +53,7 @@ export async function sincronizarMensajes(
         entidadTipo: 'mensaje',
         entidadId: rechazado.referencia,
         regla: 'mensaje-ilegible',
-        motivo: `No se pudo leer el mensaje: ${rechazado.motivo}`,
+        motivo: `No se pudo leer el mensaje: ${rechazado.motivo}. Contenido recibido: ${textoCrudo(rechazado.crudo)}`,
         severidad: 'alta',
       }),
     );

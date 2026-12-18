@@ -8,6 +8,12 @@ export interface ReservaCtx {
   montosDelViaje: number[];
   /** true si este ID ya apareció antes en el archivo con datos distintos. */
   repetidaConDatosDistintos: boolean;
+  /**
+   * Cómo está guardada hoy la reserva, o null si es nueva.
+   * `estadoPlanilla` es lo que decía la planilla la última vez que se leyó;
+   * `estadoSistema` es el estado real, que solo cambian los pagos.
+   */
+  guardada: { estadoPlanilla: string; estadoSistema: string } | null;
 }
 
 export const tiene = (ctx: ReservaCtx, problema: CodigoProblema): boolean =>

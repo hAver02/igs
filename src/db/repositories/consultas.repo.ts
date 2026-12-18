@@ -57,9 +57,7 @@ export async function listarReservas(db: Db) {
 export async function listarAvisos(db: Db) {
   const { rows } = await db.query(
     `SELECT a.evento_id, a.reserva_id, a.monto_usd::float8 AS monto_usd, a.estado,
-            a.fecha_evento, a.resultado, a.regla,
-            (SELECT v.motivo FROM revisiones v
-              WHERE v.entidad_tipo = 'aviso_pago' AND v.entidad_id = a.evento_id LIMIT 1) AS motivo_revision
+            a.fecha_evento, a.resultado, a.regla, a.detalle
      FROM avisos_pago a
      ORDER BY a.fecha_evento, a.evento_id`,
   );

@@ -13,3 +13,17 @@ export interface NuevaRevision {
   motivo: string;
   severidad: Severidad;
 }
+
+/**
+ * Texto de un dato tal cual llegó, para mostrárselo a quien revisa.
+ * Se recorta para que un dato enorme no llene la bandeja.
+ */
+export function textoCrudo(valor: unknown, maximo = 400): string {
+  let texto: string;
+  try {
+    texto = typeof valor === 'string' ? valor : JSON.stringify(valor) ?? String(valor);
+  } catch {
+    texto = String(valor);
+  }
+  return texto.length > maximo ? `${texto.slice(0, maximo)}… (recortado)` : texto;
+}

@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { config } from '../config/index.js';
-import { withTransaction, type Db } from '../db/client.js';
+import { pool, withTransaction, type Db } from '../db/client.js';
 import { buscarOCrearCliente } from '../db/repositories/clientes.repo.js';
-import { upsertReserva } from '../db/repositories/reservas.repo.js';
+import { obtenerEstadosGuardados, upsertReserva } from '../db/repositories/reservas.repo.js';
 import { crearRevision } from '../db/repositories/revisiones.repo.js';
+import { textoCrudo } from '../domain/revision.js';
 import type { ReservaNormalizada } from '../domain/reserva.js';
 import { normalizarReserva } from '../normalizers/reserva.normalizer.js';
 import { evaluarTodas, type Evaluacion, type Hallazgo } from '../rules/engine.js';
@@ -48,7 +49,7 @@ export async function sincronizarReservas(): Promise<ResumenReservas> {
         entidadTipo: 'reserva',
         entidadId: `linea-${rechazada.linea}`,
         regla: 'fila-ilegible',
-        motivo: `La línea ${rechazada.linea} de la planilla no se pudo leer: ${rechazada.motivo}`,
+        motivo: `La línea ${rechazada.linea} de la planilla no se pudo leer: ${rechazada.motivo}. Contenido recibido: ${textoCrudo(rechazada.cruda)}`,
         severidad: 'alta',
       }),
     );
@@ -72,10 +73,13 @@ export async function sincronizarReservas(): Promise<ResumenReservas> {
       reserva,
       montosDelViaje: montosDeOtrasReservas(montosPorViaje, reserva),
       repetidaConDatosDistintos: anterior !== undefined,
+      guardada: null,
     };
-    const hallazgos = evaluarTodas(reglasReservas, ctx);
 
     try {
+      ctx.guardada = await obtenerEstadosGuardados(pool, reserva.reservaId);
+      const hallazgos = evaluarTodas(reglasReservas, ctx);
+
       // Una transacción por fila: cliente + reserva + revisiones se guardan juntos o no se guarda nada.
       // Si una fila falla, las demás siguen.
       const resultado = await withTransaction((tx) => guardarFila(tx, reserva, hallazgos));

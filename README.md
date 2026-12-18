@@ -23,10 +23,9 @@ npm run sync             # segunda corrida: no cambia nada
 npm run web              # interfaz de solo lectura en http://localhost:3000
 ```
 
-- `npm run db:reset` vacía la base para empezar de cero.
-- `npm test` corre los tests (no necesitan la base).
-- **Sin API key** el programa funciona igual: usa un clasificador por palabras clave y lo avisa en la consola. Con `ANTHROPIC_API_KEY` en el `.env` usa Claude.
-
+- `npm run db:reset` vacía la base y `npm test` corre los tests (no necesitan la base).
+- El sync imprime una línea por aviso de pago, con lo que se hizo y qué regla lo decidió (`LOG_DETALLE=false` lo apaga).
+- **Sin API key** funciona igual: usa un clasificador por palabras clave y lo avisa en la consola. Con `ANTHROPIC_API_KEY` usa Claude.
 
 ## Resultado con los datos de ejemplo
 
@@ -40,54 +39,37 @@ npm run web              # interfaz de solo lectura en http://localhost:3000
 | Mensajes clasificados (llamadas a la IA) | 10 | 0 |
 | Casos nuevos para revisión humana | 17 | 0 |
 
-Los 17 casos para revisión son 5 de reservas, 4 de pagos y 8 de mensajes (sobre 6 mensajes distintos). La cantidad de mensajes puede variar levemente entre corridas desde cero, porque depende de la respuesta del modelo.
+Los 17 casos son 5 de reservas, 4 de pagos y 8 de mensajes (sobre 6 mensajes distintos). Los de mensajes pueden variar levemente entre corridas desde cero, porque dependen de la respuesta del modelo.
 
 ## Cómo evito que un pago se registre dos veces
 
-La garantía la da la base de datos. El código no pregunta antes "¿este pago ya existe?": intenta insertarlo y actúa según lo que responde la base. Así no queda una ventana entre la consulta y la inserción en la que otro proceso pueda meter el mismo pago.
+La garantía la da la base de datos. El código no pregunta antes "¿este pago ya existe?": intenta insertarlo y actúa según lo que responde la base, así no queda una ventana entre la consulta y la inserción.
 
-1. **El mismo evento no entra dos veces.** `avisos_pago.evento_id` es `PRIMARY KEY`. El aviso se inserta con `ON CONFLICT (evento_id) DO NOTHING`; si la base no insertó nada, el aviso ya se había procesado y se corta ahí ([avisos.repo.ts](src/db/repositories/avisos.repo.ts)).
+1. **El mismo evento no entra dos veces.** `avisos_pago.evento_id` es `PRIMARY KEY` y se inserta con `ON CONFLICT DO NOTHING`. Si la base no insertó nada, el aviso ya estaba procesado y se corta ahí ([avisos.repo.ts](src/db/repositories/avisos.repo.ts)).
 2. **Segunda barrera.** `pagos.evento_id` es `UNIQUE`: aunque fallara el paso anterior, la base rechaza un segundo pago del mismo evento.
-3. **Todo o nada.** Registrar el aviso y procesarlo van en una misma transacción. Si algo falla, se deshace también el registro y el aviso se reintenta en la próxima corrida.
+3. **Todo o nada.** Registrar el aviso y procesarlo van en la misma transacción ([pagos.service.ts](src/services/pagos.service.ts)). Si algo falla, se deshace todo y el aviso se reintenta en la próxima corrida.
 4. **Sin carreras.** La reserva se bloquea con `SELECT ... FOR UPDATE` mientras se procesa su pago.
 
-Hay dos tipos de "pago duplicado" y se resuelven distinto:
+Hay dos tipos de "pago duplicado". El **mismo aviso que llega dos veces** (`evt_002`) lo frena la base. **Dos cobros distintos sobre la misma reserva** (`evt_007` y `evt_008`) tienen IDs distintos, así que es un problema de negocio: el primero confirma la reserva y el segundo cae en la regla `reserva-ya-pagada` y va a revisión.
 
-- **El mismo aviso que llega dos veces** (`evt_002`): lo frena la base, como se describe arriba.
-- **Dos cobros distintos sobre la misma reserva** (`evt_007` y `evt_008`): tienen IDs distintos, así que es un problema de negocio. El primero confirma la reserva y el segundo cae en la regla `reserva-ya-pagada` y va a revisión como posible doble cobro.
-
-El mismo criterio se usa en el resto: clientes (índice único por email), reservas (`reserva_id` como clave), revisiones (única por entidad y regla) y mensajes (no se vuelve a llamar a la IA si ya están clasificados con el mismo modelo y la misma versión del prompt).
+El mismo criterio se usa en clientes (índice único por email), reservas (`reserva_id` como clave), revisiones (única por entidad y regla) y mensajes (no se vuelve a llamar a la IA si ya están clasificados con el mismo modelo y la misma versión del prompt).
 
 ## Problemas que encontré en los datos
-
-**Reservas**
 
 | Problema | Dónde | Qué hace el programa |
 |---|---|---|
 | Fila repetida idéntica | R-1007 | La saltea |
 | Mismo cliente con el email en mayúsculas o con espacios | R-1005, R-1013 | Normaliza el email y los unifica con R-1001 y R-1002 |
-| Mismo cliente con dos reservas | R-1004 y R-1021 | Un cliente, dos reservas (es válido) |
-| Email vacío | R-1006 | Identifica al cliente por teléfono; revisión |
-| Email inválido (`federico.castro@gmail`) | R-1014 | No lo corrige; identifica por teléfono; revisión |
-| Monto negativo | R-1008 | Carga la reserva sin monto; revisión |
-| Monto vacío | R-1016 | Carga la reserva sin monto; revisión |
-| Fecha en formato `DD/MM/YYYY` | R-1009 | La convierte; revisión de severidad baja para confirmar |
-
-**Avisos de pago**
-
-| Problema | Dónde | Qué hace el programa |
-|---|---|---|
+| Mismo cliente con dos reservas | R-1004, R-1021 | Un cliente, dos reservas (es válido) |
+| Email vacío o inválido (`federico.castro@gmail`) | R-1006, R-1014 | No lo corrige; identifica al cliente por teléfono; revisión |
+| Monto negativo o vacío | R-1008, R-1016 | Carga la reserva sin monto; revisión |
+| Fecha en formato `DD/MM/YYYY` | R-1009 | La convierte; revisión de severidad baja |
 | Mismo evento dos veces | evt_002 | Lo registra una sola vez |
 | Dos cobros sobre la misma reserva | evt_007, evt_008 | Aplica el primero; el segundo va a revisión |
 | Pago menor al monto de la reserva | evt_005 | Registra el pago, deja la reserva pendiente; revisión |
-| Reserva que no existe | evt_006 (R-9999) | Revisión |
+| Pago para una reserva que no existe | evt_006 | Revisión |
 | Pago aprobado sobre reserva cancelada | evt_009 | No lo aplica; revisión |
-| Pago rechazado o pendiente | evt_003, evt_010 | Lo guarda como ignorado; la reserva no cambia |
-
-**Mensajes**
-
-| Problema | Dónde | Qué hace el programa |
-|---|---|---|
+| Pago rechazado o pendiente | evt_003, evt_010 | Lo guarda como ignorado, con el motivo; la reserva no cambia |
 | Mensaje vago | M-05 | Confianza baja; revisión |
 | Dos pedidos en un mensaje | M-06 | Dos categorías; revisión |
 | El cliente se contradice con la fecha | M-01 | Revisión, indicando qué hay que aclarar |
@@ -96,25 +78,25 @@ El mismo criterio se usa en el resto: clientes (índice único por email), reser
 
 ## Decisiones que tomé
 
-- **Nunca se adivina.** Un dato que no se entiende nunca se corrige en silencio: se carga lo que se pueda y el resto va a revisión. Por eso el email inválido no se "arregla" y los montos faltantes quedan vacíos (la alerta sugiere el valor de otras reservas del mismo viaje, pero no lo aplica).
+- **Nunca se adivina.** Un dato que no se entiende no se corrige en silencio: se carga lo que se pueda y el resto va a revisión. La alerta de un monto faltante sugiere el valor de otras reservas del mismo viaje, pero no lo aplica.
 - **El email identifica al cliente**, como en HubSpot. Si falta o es inválido, se usa el teléfono.
-- **El estado de una reserva solo lo cambian los pagos.** Se toma de la planilla al crearla y después no se pisa. Si no, volver a leer la planilla desharía una confirmación hecha por un pago.
-- **Pago parcial:** la plata entró, así que el pago se registra. La reserva sigue pendiente y se confirma sola si otro pago completa el saldo.
-- **La IA clasifica; las reglas deciden qué va a revisión.** La confianza que informa el modelo es una estimación, no una medida exacta. Por eso solo dos reglas dependen de su criterio (`confianza-baja` y `mensaje-ambiguo`); las demás son deterministas.
+- **El estado de una reserva solo lo cambian los pagos.** Si no, releer la planilla desharía una confirmación. Si alguien lo cambia a mano en la planilla (una cancelación), no se aplica pero va a revisión.
+- **Pago parcial:** la plata entró, así que se registra. La reserva sigue pendiente y se confirma sola si otro pago completa el saldo.
+- **La IA clasifica; las reglas deciden qué va a revisión.** La confianza del modelo es una estimación, así que solo dos reglas dependen de su criterio (`confianza-baja` y `mensaje-ambiguo`); las demás son deterministas.
 - **Las cancelaciones siempre las mira una persona**, por más segura que esté la IA.
 - **Los avisos se procesan por fecha del evento**, no por el orden del archivo.
-- **Una transacción por fila.** Si una fila falla, las demás se procesan igual.
+- **Una transacción por fila:** si una falla, las demás se procesan igual.
 
 ## Qué dejé afuera y por qué
 
-| Qué | Por qué | Qué pasaría hoy |
+| Qué | Por qué | Qué pasa hoy |
 |---|---|---|
 | Integraciones reales (Airtable, HubSpot, webhooks) | La consigna permitía simularlas | Habría que reemplazar los lectores de `src/sources/` y los repositorios |
-| Test automático de "correr dos veces no duplica" | Lo verifiqué corriendo el programa; los tests cubren reglas y normalizadores | No hay un test que lo proteja ante cambios futuros |
-| Cambios de estado hechos en la planilla (por ejemplo, una cancelación manual) | El estado solo lo cambian los pagos | No se toman |
-| Cliente que primero aparece sin email y después con email | Requiere una política de fusión de contactos | Quedaría duplicado |
+| Test automático de "correr dos veces no duplica" | Lo verifiqué corriendo el programa | Los tests cubren reglas y normalizadores, no la base |
+| Aplicar solos los cambios de estado de la planilla | Cancelar implica decidir sobre plata ya cobrada | Se detectan y van a revisión |
+| Cliente que aparece sin email y después con email | Requiere una política de fusión de contactos | Quedaría duplicado |
 | Normalización real de teléfonos | Haría falta una librería | El mismo número escrito distinto cuenta como dos |
-| Otros formatos de fecha y monto (`29 de mayo`, `4.200,00`) | Fuera de los datos de ejemplo | Van a revisión; se resuelve agregando un paso al normalizador |
+| Otros formatos de fecha y monto (`29 de mayo`, `4.200,00`) | Fuera de los datos de ejemplo | Van a revisión; se agrega un paso al normalizador |
 | Otras monedas, reembolsos y contracargos | Fuera del alcance | Todo se asume en USD; un estado desconocido va a revisión |
 | Resolver revisiones desde la interfaz | Prioricé la lógica | La interfaz es de solo lectura |
 | Limpiar revisiones al reclasificar mensajes | Caso de borde | Si cambia el modelo o el prompt, quedan las alertas anteriores |
@@ -122,25 +104,16 @@ El mismo criterio se usa en el resto: clientes (índice único por email), reser
 
 ## Cómo usé la IA
 
-**Para programar**
+El código lo escribió Claude Code. El diseño es mío: qué se construye, cómo se organiza y qué hace en cada caso lo definí yo, y la IA lo pasó a código. Antes de pedirle nada leí los tres archivos completos para entender qué datos venían mal y qué tipo de errores había que cubrir.
 
-El código lo escribió Claude Code. El diseño es mío: qué se construye, cómo se organiza y qué hace en cada caso lo definí yo, y la IA lo pasó a código.
+**Lo que definí yo**
 
-Antes de pedirle nada leí los tres archivos completos y entendí el problema: qué datos venían mal, qué casos se repetían y qué tipo de errores había que cubrir. Con eso armé el diseño y recién después empecé a generar código.
+- **Stack:** Node.js con TypeScript estricto, PostgreSQL en Docker, SQL plano con `pg` en lugar de un ORM, zod para validar lo que entra y Vitest.
+- **Arquitectura:** las capas de `src/` (lectores, normalizadores, reglas, servicios que orquestan, repositorios con todo el SQL y un único lugar para la configuración), y que reglas, normalizadores y proveedor de IA se puedan agregar o sacar sin tocar el resto.
+- **Base de datos:** tablas, relaciones y restricciones (email único, `reserva_id` como clave, estado como enum), y que la idempotencia la garantice la base y no consultas previas.
+- **Reglas de negocio:** qué se carga, qué se saltea, qué va a revisión y con qué severidad.
+- **Prompt:** las categorías, qué devuelve el modelo, cuándo un mensaje es ambiguo y que los ejemplos no sean los mensajes de prueba.
 
-Lo que definí yo:
+**Cómo trabajé:** por etapas, una por commit. En cada una le pasé lo que había definido, le pedí el plan, corregí lo que no coincidía con mi diseño y recién ahí lo escribió. Después leí el código, corrí el programa y comprobé el resultado, incluida la segunda corrida sin cambios.
 
-- **Stack.** Node.js con TypeScript en modo estricto, PostgreSQL en Docker, SQL plano con `pg` en lugar de un ORM, zod para validar todo lo que entra y Vitest para los tests.
-- **Arquitectura.** La separación en capas de `src/`: lectores de archivos, normalizadores, reglas, servicios que orquestan, repositorios con todo el SQL y un único lugar que lee la configuración. También que las reglas de negocio vivan fuera de los servicios, una por archivo, para poder agregar o sacar una sin tocar el resto, y el mismo criterio para los normalizadores y para el proveedor de IA.
-- **Base de datos.** Las tablas, sus relaciones y las restricciones: email único por cliente, `reserva_id` como clave, el estado de la reserva como enum, y que la idempotencia la garantice la base con claves únicas y no el código con consultas previas.
-- **Reglas de negocio.** Qué se hace en cada caso: qué se carga, qué se saltea, qué va a revisión humana y con qué severidad. Por ejemplo, que un dato dudoso nunca se corrija en silencio, que ningún dato de origen se modifique, que las cancelaciones siempre las mire una persona y que un email faltante sea de severidad alta.
-- **Prompt del clasificador.** Las categorías, qué tiene que devolver el modelo, cuándo un mensaje se considera ambiguo y que los ejemplos del prompt no sean los mensajes de prueba.
-
-Cómo trabajé con la IA:
-
-- **Por etapas**, una por commit: proyecto y esquema, reservas y clientes, pagos, mensajes, interfaz.
-- **Plan antes que código.** En cada etapa le pasé lo que había definido y le pedí que me explicara cómo lo iba a implementar. Corregí lo que no coincidía con mi diseño y recién ahí lo escribió.
-- **Revisión y prueba.** Leí el código de cada etapa, corrí el programa contra los datos y comprobé que el resultado fuera el esperado, incluida la segunda corrida sin cambios.
-
-La IA también propuso algunas cosas durante los planes. Las evalué y acepté estas: separar `avisos_pago` de `pagos`, comparar montos en centavos, que el estado de la reserva no se pise al releer la planilla y el campo de ambigüedad en los mensajes. La decisión de incluirlas fue mía.
-
+La IA también propuso cosas que evalué y acepté: separar `avisos_pago` de `pagos`, comparar montos en centavos, que el estado no se pise al releer la planilla y el campo de ambigüedad en los mensajes.

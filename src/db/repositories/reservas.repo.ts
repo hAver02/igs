@@ -80,3 +80,21 @@ export async function confirmarReserva(db: Db, reservaId: string): Promise<boole
   );
   return rowCount === 1;
 }
+
+/**
+ * Cómo está guardada hoy una reserva: el estado que decía la planilla la última vez
+ * y el estado real en el sistema. Devuelve null si la reserva todavía no existe.
+ */
+export async function obtenerEstadosGuardados(
+  db: Db,
+  reservaId: string,
+): Promise<{ estadoPlanilla: string; estadoSistema: string } | null> {
+  const { rows } = await db.query<{ estado_planilla: string | null; estado_sistema: string }>(
+    `SELECT datos_origen->>'estado' AS estado_planilla, estado::text AS estado_sistema
+     FROM reservas WHERE reserva_id = $1`,
+    [reservaId],
+  );
+  const fila = rows[0];
+  if (!fila) return null;
+  return { estadoPlanilla: fila.estado_planilla ?? '', estadoSistema: fila.estado_sistema };
+}

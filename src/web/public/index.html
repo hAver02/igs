@@ -161,7 +161,7 @@ const VISTAS = {
     { titulo: 'Proveedor dijo', celda: (a) => chip(a.estado, a.estado) },
     { titulo: 'Qué hicimos', celda: (a) => chip(a.resultado === 'revision' ? 'a revisión' : a.resultado ?? '—', a.resultado ?? '') },
     { titulo: 'Regla que decidió', celda: (a) => a.regla ? chip(a.regla, 'regla') : '' },
-    { titulo: 'Detalle', clase: 'texto', celda: (a) => `<span class="suave">${esc(a.motivo_revision ?? '')}</span>` },
+    { titulo: 'Detalle', clase: 'texto', celda: (a) => `<span class="suave">${esc(a.detalle ?? '')}</span>` },
   ], d.pagos, 'No hay avisos de pago procesados.'),
 
   mensajes: (d) => tabla([

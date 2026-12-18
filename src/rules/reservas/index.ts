@@ -4,6 +4,7 @@ import type { ReservaCtx } from './contexto.js';
 import { datosObligatoriosFaltantes } from './datos-obligatorios-faltantes.rule.js';
 import { emailFaltante } from './email-faltante.rule.js';
 import { emailInvalido } from './email-invalido.rule.js';
+import { estadoCambioEnPlanilla } from './estado-cambio-en-planilla.rule.js';
 import { estadoDesconocido } from './estado-desconocido.rule.js';
 import { fechaFormatoAlternativo } from './fecha-formato-alternativo.rule.js';
 import { fechaInvalida } from './fecha-invalida.rule.js';
@@ -28,6 +29,7 @@ export const reglasReservas: readonly ReglaValidacion<ReservaCtx>[] = [
   fechaInvalida,
   fechaFormatoAlternativo,
   estadoDesconocido,
+  estadoCambioEnPlanilla,
 ];
 
 export type { ReservaCtx } from './contexto.js';

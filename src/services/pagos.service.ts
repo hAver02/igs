@@ -6,8 +6,10 @@ import { registrarPago, totalPagado } from '../db/repositories/pagos.repo.js';
 import { confirmarReserva, obtenerReservaParaPago } from '../db/repositories/reservas.repo.js';
 import { crearRevision } from '../db/repositories/revisiones.repo.js';
 import type { AvisoPago, ResultadoAviso } from '../domain/pago.js';
+import { textoCrudo } from '../domain/revision.js';
 import { primeraQueDecide, type Evaluacion } from '../rules/engine.js';
 import { reglasPagos, type DecisionPago, type PagoCtx } from '../rules/pagos/index.js';
+import { detalle } from '../logger.js';
 import { leerAvisos } from '../sources/avisos.source.js';
 
 export interface ResumenPagos {
@@ -54,7 +56,7 @@ export async function sincronizarPagos(): Promise<ResumenPagos> {
         entidadTipo: 'aviso_pago',
         entidadId: rechazado.referencia,
         regla: 'aviso-ilegible',
-        motivo: `No se pudo leer el aviso de pago: ${rechazado.motivo}`,
+        motivo: `No se pudo leer el aviso de pago: ${rechazado.motivo}. Contenido recibido: ${textoCrudo(rechazado.crudo)}`,
         severidad: 'alta',
       }),
     );
@@ -67,11 +69,15 @@ export async function sincronizarPagos(): Promise<ResumenPagos> {
     (a, b) => a.fechaEvento.localeCompare(b.fechaEvento) || a.eventoId.localeCompare(b.eventoId),
   );
 
+  detalle(`\nPAGOS · ${enOrden.length} avisos, por fecha. Cada uno se intenta insertar por su evento_id:`);
+  detalle('si la base ya lo tiene, no lo inserta y el aviso se saltea sin registrar ningún pago.\n');
+
   for (const aviso of enOrden) {
     try {
       // Una transacción por aviso: registrar el aviso y procesarlo es todo o nada.
       // Si algo falla, se deshace también el registro y el aviso se reintenta en la próxima corrida.
       const r = await withTransaction((tx) => procesarAviso(tx, aviso));
+      detalle(describir(aviso, r));
 
       if (r.yaProcesado) resumen.yaProcesados++;
       else if (r.resultado === 'aplicado') resumen.procesados.aplicados++;
@@ -82,7 +88,9 @@ export async function sincronizarPagos(): Promise<ResumenPagos> {
       if (r.reservaConfirmada) resumen.reservasConfirmadas++;
       r.revisiones.forEach(contarRevision);
     } catch (error) {
-      resumen.errores.push({ eventoId: aviso.eventoId, error: error instanceof Error ? error.message : String(error) });
+      const mensaje = error instanceof Error ? error.message : String(error);
+      resumen.errores.push({ eventoId: aviso.eventoId, error: mensaje });
+      detalle(`${encabezado(aviso)}  →  ERROR, se deshizo todo y se reintenta en la próxima corrida: ${mensaje}`);
     }
   }
 
@@ -92,6 +100,7 @@ export async function sincronizarPagos(): Promise<ResumenPagos> {
 interface ResultadoProceso {
   yaProcesado: boolean;
   resultado: ResultadoAviso | null;
+  regla: string | null;
   pagoRegistrado: boolean;
   reservaConfirmada: boolean;
   revisiones: boolean[];
@@ -101,6 +110,7 @@ async function procesarAviso(tx: Db, aviso: AvisoPago): Promise<ResultadoProceso
   const r: ResultadoProceso = {
     yaProcesado: false,
     resultado: null,
+    regla: null,
     pagoRegistrado: false,
     reservaConfirmada: false,
     revisiones: [],
@@ -138,8 +148,10 @@ async function procesarAviso(tx: Db, aviso: AvisoPago): Promise<ResultadoProceso
 
   // ── 3. REGLAS DE NEGOCIO ────────────────────────────────────────────────────
   const { regla, resultado: decision } = primeraQueDecide(reglasPagos, ctx) ?? SIN_REGLA;
+  r.regla = regla;
 
   // ── 4. EJECUTAR LA DECISIÓN ─────────────────────────────────────────────────
+  let detalle: string;
   if (decision.accion === 'registrar') {
     if (!reserva) throw new Error(`La regla ${regla} quiso registrar un pago sin reserva`);
     r.pagoRegistrado = await registrarPago(tx, {
@@ -150,14 +162,41 @@ async function procesarAviso(tx: Db, aviso: AvisoPago): Promise<ResultadoProceso
     if (decision.confirma) r.reservaConfirmada = await confirmarReserva(tx, reserva.reservaId);
     if (decision.revision) await aRevision(regla, decision.revision.severidad, decision.revision.motivo);
     r.resultado = 'aplicado';
+    detalle =
+      decision.revision?.motivo ??
+      (r.reservaConfirmada ? 'Pago registrado. La reserva quedó confirmada.' : 'Pago registrado.');
   } else if (decision.accion === 'revision') {
     await aRevision(regla, decision.severidad, decision.motivo);
     r.resultado = 'revision';
+    detalle = decision.motivo;
   } else {
     r.resultado = 'ignorado';
+    detalle = decision.motivo;
   }
 
   // ── 5. DEJAR ANOTADO QUÉ SE DECIDIÓ Y POR QUÉ ───────────────────────────────
-  await marcarAvisoProcesado(tx, aviso.eventoId, r.resultado, regla);
+  await marcarAvisoProcesado(tx, aviso.eventoId, r.resultado, regla, detalle);
   return r;
+}
+
+// ---------- Una línea por aviso, para seguir el proceso por consola ----------------
+
+const encabezado = (aviso: AvisoPago): string =>
+  `  ${aviso.eventoId.padEnd(8)} ${aviso.reservaId.padEnd(7)} USD ${String(aviso.montoUsd).padStart(5)}  ${aviso.estado.padEnd(9)}`;
+
+function describir(aviso: AvisoPago, r: ResultadoProceso): string {
+  if (r.yaProcesado) {
+    return `${encabezado(aviso)}  →  YA PROCESADO: la base rechazó el evento_id repetido. No se registra nada.`;
+  }
+
+  let accion: string;
+  if (r.resultado === 'aplicado') {
+    accion = r.reservaConfirmada ? 'pago registrado, reserva confirmada' : 'pago registrado, la reserva sigue pendiente';
+    if (r.revisiones.length > 0) accion += ' + a revisión';
+  } else if (r.resultado === 'revision') {
+    accion = 'A REVISIÓN, no se registra el pago';
+  } else {
+    accion = 'ignorado, no entró plata';
+  }
+  return `${encabezado(aviso)}  →  nuevo  →  regla ${r.regla}  →  ${accion}`;
 }

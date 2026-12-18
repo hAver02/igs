@@ -17,6 +17,8 @@ const schema = z.object({
   ANTHROPIC_API_KEY: z.string().optional().transform(vacioComoAusente),
   AI_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.75),
   WEB_PORT: z.coerce.number().int().positive().default(3000),
+  // Muestra por consola qué se hizo con cada aviso de pago.
+  LOG_DETALLE: z.enum(['true', 'false']).default('true'),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -34,6 +36,7 @@ export const config = {
   databaseUrl: parsed.data.DATABASE_URL,
   dataDir: parsed.data.DATA_DIR,
   webPort: parsed.data.WEB_PORT,
+  logDetalle: parsed.data.LOG_DETALLE === 'true',
   ai: {
     provider: parsed.data.AI_PROVIDER,
     model: parsed.data.AI_MODEL,

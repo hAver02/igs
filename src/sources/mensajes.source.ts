@@ -12,6 +12,7 @@ const filaSchema = z.object({
 export interface MensajeRechazado {
   referencia: string;
   motivo: string;
+  crudo: unknown;
 }
 
 export interface LecturaMensajes {
@@ -37,6 +38,7 @@ export async function leerMensajes(ruta: string): Promise<LecturaMensajes> {
       rechazados.push({
         referencia: typeof id === 'string' && id.trim() !== '' ? id.trim() : `linea-${indice + 2}`,
         motivo: resultado.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+        crudo: registro,
       });
     }
   });

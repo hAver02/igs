@@ -20,6 +20,7 @@ function evaluar(cambios: Partial<FilaReservaCruda>, extra: Partial<ReservaCtx> 
     reserva: normalizarReserva({ ...filaValida, ...cambios }),
     montosDelViaje: [],
     repetidaConDatosDistintos: false,
+    guardada: null,
     ...extra,
   };
   return evaluarTodas(reglasReservas, ctx);
@@ -77,6 +78,23 @@ describe('reglas de reservas', () => {
     const evaluaciones = evaluar({}, { repetidaConDatosDistintos: true });
     expect(reglas(evaluaciones)).toEqual(['reserva-repetida-con-datos-distintos']);
     expect(evaluaciones[0]?.resultado.bloqueaCarga).toBe(true);
+  });
+
+  it('la planilla cancela una reserva ya cargada → revisión alta', () => {
+    const evaluaciones = evaluar(
+      { estado: 'cancelada' },
+      { guardada: { estadoPlanilla: 'confirmada', estadoSistema: 'confirmada' } },
+    );
+    expect(reglas(evaluaciones)).toEqual(['estado-cambio-en-planilla']);
+    expect(evaluaciones[0]?.resultado.severidad).toBe('alta');
+  });
+
+  it('reserva confirmada por un pago: la planilla sigue diciendo pendiente → no es un cambio', () => {
+    const evaluaciones = evaluar(
+      { estado: 'pendiente_pago' },
+      { guardada: { estadoPlanilla: 'pendiente_pago', estadoSistema: 'confirmada' } },
+    );
+    expect(evaluaciones).toEqual([]);
   });
 
   it('una fila puede tener varios problemas a la vez', () => {

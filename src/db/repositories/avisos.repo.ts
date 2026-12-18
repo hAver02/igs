@@ -32,15 +32,16 @@ export async function registrarAviso(db: Db, aviso: AvisoPago): Promise<Registro
   return rows[0]?.igual ? 'ya_procesado' : 'repetido_distinto';
 }
 
-/** Deja anotado en el aviso qué se decidió y qué regla lo decidió. */
+/** Deja anotado en el aviso qué se decidió, qué regla lo decidió y por qué. */
 export async function marcarAvisoProcesado(
   db: Db,
   eventoId: string,
   resultado: ResultadoAviso,
   regla: string,
+  detalle: string,
 ): Promise<void> {
   await db.query(
-    'UPDATE avisos_pago SET resultado = $2, regla = $3, procesado_at = now() WHERE evento_id = $1',
-    [eventoId, resultado, regla],
+    'UPDATE avisos_pago SET resultado = $2, regla = $3, detalle = $4, procesado_at = now() WHERE evento_id = $1',
+    [eventoId, resultado, regla, detalle],
   );
 }
