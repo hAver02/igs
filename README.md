@@ -23,7 +23,8 @@ npm run sync             # segunda corrida: no cambia nada
 npm run web              # interfaz de solo lectura en http://localhost:3000
 ```
 
-- `npm run db:reset` vacía la base y `npm test` corre los tests (no necesitan la base).
+- `npm run db:reset` vacía la base y `npm test` corre los tests de reglas y normalizadores (no necesitan la base).
+- `npm run test:db` corre el test de idempotencia: ejecuta el programa dos veces contra Postgres y comprueba que la base queda idéntica. Usa una base aparte (`infinity_test`), así que no toca los datos cargados.
 - El sync imprime una línea por aviso de pago, con lo que se hizo y qué regla lo decidió (`LOG_DETALLE=false` lo apaga).
 - **Sin API key** funciona igual: usa un clasificador por palabras clave y lo avisa en la consola. Con `ANTHROPIC_API_KEY` usa Claude.
 
@@ -92,7 +93,6 @@ El mismo criterio se usa en clientes (índice único por email), reservas (`rese
 | Qué | Por qué | Qué pasa hoy |
 |---|---|---|
 | Integraciones reales (Airtable, HubSpot, webhooks) | La consigna permitía simularlas | Habría que reemplazar los lectores de `src/sources/` y los repositorios |
-| Test automático de "correr dos veces no duplica" | Lo verifiqué corriendo el programa | Los tests cubren reglas y normalizadores, no la base |
 | Aplicar solos los cambios de estado de la planilla | Cancelar implica decidir sobre plata ya cobrada | Se detectan y van a revisión |
 | Cliente que aparece sin email y después con email | Requiere una política de fusión de contactos | Quedaría duplicado |
 | Normalización real de teléfonos | Haría falta una librería | El mismo número escrito distinto cuenta como dos |

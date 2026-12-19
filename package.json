@@ -15,7 +15,8 @@
     "sync": "tsx src/cli/sync.ts",
     "web": "tsx src/web/server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --exclude 'tests/integracion/**'",
+    "test:db": "vitest run tests/integracion"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
